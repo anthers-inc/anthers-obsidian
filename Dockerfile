@@ -25,11 +25,15 @@ COPY --from=builder /app/src ./src
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./
 
-# ⭐ The server never writes (the vault copy is mounted read-only and nothing else is
-# writable), so it runs as its own unprivileged user rather than root.
+# ⭐ The vault stays read-only. The server's one writable directory is `/data`, where slug
+# history survives container replacement, so it runs as its own unprivileged user rather
+# than root.
+RUN mkdir -p /data && chown bun:bun /data
+
 USER bun
 
 ENV VAULT_PATH=/vault \
+    SLUG_HISTORY_PATH=/data/slug-history.json \
     PORT=3000
 EXPOSE 3000
 

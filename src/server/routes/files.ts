@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { Hono } from "hono";
 import {
 	getTree,
@@ -6,17 +8,20 @@ import {
 	getBinaryFile,
 	getStructuredContent,
 	resolveVaultPath,
+	resolvePublishedPath,
 	listPublishedFiles,
 	isMarkdown,
 	isStructured,
 } from "../services/vault.js";
 import type { ResolveMap, ParsedNote } from "../services/parser.js";
-import type { SlugMap } from "../services/slugs.js";
+import { buildSlugMap, type SlugMap } from "../services/slugs.js";
+import { SlugHistoryStore, defaultSlugHistoryPath } from "../services/slug-history.js";
 import { evaluateBase } from "../services/base-evaluator.js";
 
 let resolveMap: ResolveMap = {};
 let parsedNotes: ParsedNote[] = [];
-let slugMap: SlugMap = { bySlug: {}, byPath: {} };
+let slugMap: SlugMap = { bySlug: {}, byPath: {}, redirects: {} };
+const slugHistory = new SlugHistoryStore(defaultSlugHistoryPath());
 
 export function setResolveMap(map: ResolveMap) {
 	resolveMap = map;
@@ -26,16 +31,43 @@ export function setParsedNotes(notes: ParsedNote[]) {
 	parsedNotes = notes;
 }
 
+/** A SHA-256 over the exact text a rename comparison treats as the document's identity. */
+function fingerprintText(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
+}
+
 export async function setSlugMapFromVault() {
 	// The slug map comes from the publishable file list (markdown + structured), not the
 	// parsed notes — a .base or .canvas publishes a slug too.
 	const paths = await listPublishedFiles();
-	const { buildSlugMap } = await import("../services/slugs.js");
-	slugMap = buildSlugMap(paths);
+	const current = buildSlugMap(paths);
+
+	// Markdown comes from the parse pass that already ran, hashing its body without frontmatter:
+	// status and dates change independently of what the page says. Structured files are few and
+	// hash their own bytes.
+	const bodies = new Map(parsedNotes.map((note) => [note.path, note.content]));
+	const fingerprints: Record<string, string> = {};
+	for (const path of paths) {
+		if (path.endsWith(".md")) {
+			const body = bodies.get(path);
+			if (body !== undefined) fingerprints[path] = fingerprintText(body);
+			continue;
+		}
+		const raw = await readFile(resolvePublishedPath(path), "utf8");
+		fingerprints[path] = fingerprintText(raw);
+	}
+
+	const redirects = await slugHistory.reconcile(current, fingerprints);
+	slugMap = { ...current, redirects };
 }
 
 export function getSlugMap(): SlugMap {
 	return slugMap;
+}
+
+/** Replace the map directly — the build owns it in production; tests drive it here. */
+export function setSlugMap(map: SlugMap) {
+	slugMap = map;
 }
 
 export const filesRoute = new Hono()

@@ -30,6 +30,9 @@ services:
       # Resolved from the deploy directory: the setup script writes it beside the vault,
       # not inside the repository. OBSIDIAN_DIR is where everything the stack keeps lives.
       - ${OBSIDIAN_DIR:-/srv/anthers-obsidian}/obsidian.env
+    environment:
+      # The one writable piece of state: old public slugs and the paths they now redirect to.
+      SLUG_HISTORY_PATH: /data/slug-history.json
     volumes:
       # Read-only, always. The server has no write path into the vault by design — the
       # vault on the authoring machines is the only source, and this copy is derived.
@@ -37,6 +40,8 @@ services:
         source: ${OBSIDIAN_DIR:-/srv/anthers-obsidian}/vault
         target: /vault
         read_only: true
+      # Separate from the vault, and durable across a container rebuild.
+      - slug-history:/data
     ports:
       # Loopback only — health checks and curling without TLS in front.
       - "127.0.0.1:3000:3000"
@@ -96,3 +101,4 @@ services:
 volumes:
   caddy-data:
   caddy-config:
+  slug-history:

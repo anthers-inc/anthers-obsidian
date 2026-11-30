@@ -13,6 +13,7 @@ const map: SlugMap = {
 			"tasks/active/serialize-heavy-verification-runs",
 		"Anthers Overview.md": "overview",
 	},
+	redirects: {},
 };
 
 describe("hrefForPath — every navigator's one path-in, URL-out", () => {

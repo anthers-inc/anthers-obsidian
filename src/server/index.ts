@@ -2,9 +2,10 @@
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { serveStatic } from "hono/bun";
-import { filesRoute } from "./routes/files.js";
+import { filesRoute, getSlugMap } from "./routes/files.js";
 import { searchRoute } from "./routes/search.js";
 import { graphRoute } from "./routes/graph.js";
+import { slugRedirectLocation } from "./services/slug-history.js";
 import { validateVault } from "./services/vault.js";
 import { initialBuild, startWatching } from "./rebuild.js";
 
@@ -24,6 +25,14 @@ const app = new Hono()
   .route("/api/files", filesRoute)
   .route("/api/search", searchRoute)
   .route("/api/graph", graphRoute)
+  // An old published address answers before the SPA shell does, so a rename is a real
+  // permanent redirect to crawlers and bookmarks rather than a 200 carrying the new page.
+  .use("/*", async (c, next) => {
+    const url = new URL(c.req.url);
+    const location = slugRedirectLocation(url.pathname, url.search, getSlugMap());
+    if (location) return c.redirect(location, 308);
+    await next();
+  })
   // Serve built React frontend in production
   .use("/*", serveStatic({ root: "./build" }))
   // SPA fallback — serve index.html for client-side routes

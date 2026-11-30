@@ -11,6 +11,7 @@ Anthers is a nonprofit platform for creative work — games, video, music, writi
 - Renders Obsidian-flavored markdown faithfully: wikilinks with shortest-path resolution and aliases, callouts, note and image embeds, footnotes, math, frontmatter properties.
 - Renders **Obsidian Bases** (`.base` files) and **Canvas** (`.canvas` files), including Bases formula evaluation — the surfaces most static publishers cannot show.
 - Full-text search (MiniSearch), a link graph with backlinks, and a file tree, all built from the same parsed vault.
+- Old public addresses survive a note rename: the server remembers each document's previous slugs and answers them with permanent redirects, without writing into the vault.
 
 The intended deployment reads a **synced copy** of the vault — files land by sync and the server watches and re-indexes; the vault on the authoring machines remains the only source. The server never writes to the vault.
 
@@ -42,6 +43,7 @@ bun run typecheck
 | `PUBLISH_EXCLUDE` | `Internal Wiki,90-99 Agents,00-09 Metafiles` | Vault-relative directory prefixes that never publish |
 | `PUBLISH_INCLUDE` | `00-09 Metafiles/01 Tasks`, `00-09 Metafiles/00 Attachments/Published` | Prefixes that publish despite an excluded ancestor (strictly-longer wins) |
 | `PUBLISH_BASE_FILES` | `Anthers Tasks.base` | The only `.base` files served — a base enumerates, so none publishes unlisted |
+| `SLUG_HISTORY_PATH` | `./.tmp/slug-history.json` | Where old public slugs are remembered. The deployed stack keeps this on its own volume, never in the vault |
 
 The boundary defaults are Anthers' publish decision — everything outside those roots publishes. Another operator publishing from this server states their own boundary in the environment rather than inheriting ours.
 

@@ -33,6 +33,8 @@ export interface SlugMap {
 	bySlug: Record<string, string>;
 	/** Vault-relative path → public slug. */
 	byPath: Record<string, string>;
+	/** Old public slug → the vault path it redirects to. Never shadows `bySlug`. */
+	redirects: Record<string, string>;
 }
 
 /** The Johnny.Decimal prefixes a note title or folder may start with. */
@@ -114,5 +116,5 @@ export function buildSlugMap(publishedPaths: string[]): SlugMap {
 		bySlug[finalSlug] = path;
 		byPath[path] = finalSlug;
 	}
-	return { bySlug, byPath };
+	return { bySlug, byPath, redirects: {} };
 }

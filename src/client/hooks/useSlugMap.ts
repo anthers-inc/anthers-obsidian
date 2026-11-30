@@ -13,6 +13,7 @@ import { API_BASE } from "../lib/api";
 export interface SlugMap {
 	bySlug: Record<string, string>;
 	byPath: Record<string, string>;
+	redirects: Record<string, string>;
 }
 
 export function useSlugMap() {

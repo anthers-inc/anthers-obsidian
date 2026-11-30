@@ -111,6 +111,7 @@ describe("boundary — through the actual routes", () => {
 
 	beforeAll(async () => {
 		process.env.VAULT_PATH = FIXTURE;
+		process.env.SLUG_HISTORY_PATH = join(FIXTURE, "slug-history.json");
 		await mkdir(join(FIXTURE, "00-09 Metafiles/01 Tasks/Active"), { recursive: true });
 		await mkdir(join(FIXTURE, "00-09 Metafiles/00 Attachments/Published"), { recursive: true });
 		await mkdir(join(FIXTURE, "Internal Wiki"), { recursive: true });
@@ -169,6 +170,22 @@ describe("boundary — through the actual routes", () => {
 	test("path traversal is refused with the same 404 discipline", async () => {
 		const res = await app.fetch(new Request("http://localhost/api/files/..%2F..%2Fetc%2Fpasswd"));
 		expect([403, 404]).toContain(res.status);
+	});
+
+	test("an old slug answers a real permanent redirect through the app", async () => {
+		const { getSlugMap, setSlugMap } = await import("../routes/files.js");
+		const original = getSlugMap();
+		setSlugMap({
+			...original,
+			redirects: { ...original.redirects, "old-overview": "Anthers Overview.md" },
+		});
+		try {
+			const res = await app.fetch(new Request("http://localhost/old-overview?from=test"));
+			expect(res.status).toBe(308);
+			expect(res.headers.get("Location")).toBe("/overview?from=test");
+		} finally {
+			setSlugMap(original);
+		}
 	});
 });
 

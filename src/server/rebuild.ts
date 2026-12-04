@@ -33,6 +33,10 @@ export async function rebuildAll(): Promise<void> {
 	}
 	rebuilding = true;
 	try {
+		// The tree is cached by the route that serves the sidebar, and a folder that syncs in
+		// after that first read must appear without waiting for a restart. Invalidating it
+		// here is what makes the watcher's rebuild indistinguishable from the startup build.
+		invalidateTreeCache();
 		const notes = await parseAllNotes();
 		const resolveMap = await buildFullResolveMap(notes);
 		setResolveMap(resolveMap);
@@ -53,7 +57,6 @@ export async function rebuildAll(): Promise<void> {
 /** The startup build — what index.ts runs before serving, with the timing logs it has always printed. */
 export async function initialBuild(): Promise<void> {
 	console.time("Startup");
-	invalidateTreeCache();
 	await rebuildAll();
 	console.timeEnd("Startup");
 }

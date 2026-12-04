@@ -156,6 +156,33 @@ describe("boundary — through the actual routes", () => {
 		expect(names).not.toContain("Internal Wiki");
 	});
 
+	/**
+	 * The tree is the sidebar's navigation, and it is cached. Syncthing can deliver a whole
+	 * folder after the first read, and the watcher's rebuild has to make it appear without a
+	 * restart — the failure is a folder whose pages answer at their own addresses but never
+	 * show up in the tree.
+	 */
+	test("a folder that arrives after the tree was cached appears after a rebuild", async () => {
+		const first = (await (await app.fetch(new Request("http://localhost/api/files/tree"))).json()) as {
+			children: unknown[];
+		};
+		expect(JSON.stringify(first.children)).not.toContain("43 Monthly Reports");
+
+		await mkdir(join(FIXTURE, "40-49 Financials/43 Monthly Reports"), { recursive: true });
+		await writeFile(
+			join(FIXTURE, "40-49 Financials/43 Monthly Reports/43.00 Monthly Reports.md"),
+			"The monthly reports",
+		);
+
+		const { rebuildAll } = await import("../rebuild.js");
+		await rebuildAll();
+
+		const after = (await (await app.fetch(new Request("http://localhost/api/files/tree"))).json()) as {
+			children: unknown[];
+		};
+		expect(JSON.stringify(after.children)).toContain("43 Monthly Reports");
+	});
+
 	test("a fully qualified attachment embed resolves by its own path", async () => {
 		// The route's map is populated by the build, which `import.meta.main` skips in tests.
 		const { rebuildAll } = await import("../rebuild.js");

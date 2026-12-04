@@ -46,6 +46,47 @@ export default function MarkdownRenderer({
     return () => container.removeEventListener("click", handleClick);
   }, [navigate]);
 
+  /**
+   * Mermaid fences arrive as a wrapper around their ordinary code block. Pele replaces the
+   * fallback with an SVG and loads the diagram type on demand; the fallback stays in place
+   * if the renderer's chunk cannot be fetched, so the source is never lost. The effect runs
+   * after every render because `dangerouslySetInnerHTML` replaces the wrappers wholesale.
+   */
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const diagrams = container.querySelectorAll<HTMLElement>(".mermaid-diagram[data-mermaid]");
+    if (diagrams.length === 0) return;
+
+    let cancelled = false;
+    const mounted: Array<{ destroy: () => void }> = [];
+
+    void (async () => {
+      const pele = await import("pele/lazy").catch(() => null);
+      if (!pele) return;
+
+      for (const diagram of diagrams) {
+        if (cancelled) return;
+        const source = diagram.querySelector("code")?.textContent ?? "";
+        if (!source) continue;
+
+        diagram.replaceChildren();
+        const instance = await pele.mountAsync(diagram, source);
+        if (cancelled) {
+          instance.destroy();
+          return;
+        }
+        mounted.push(instance);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const instance of mounted) instance.destroy();
+    };
+  }, [html]);
+
   return (
     <div
       ref={containerRef}

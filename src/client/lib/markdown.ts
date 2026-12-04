@@ -28,6 +28,24 @@ export function createMarkdownRenderer(resolveMap: ResolveMap, slugByPath?: Reco
   wikilinkPlugin(md, resolveMap, slugByPath);
   embedPlugin(md, resolveMap);
 
+  /**
+   * Mermaid fences keep their ordinary code block inside a wrapper. markdown-it has no
+   * diagram support, so this is the one hand-off to the client: `MarkdownRenderer` mounts
+   * the source with Pele and replaces the fallback. Leaving the code block in the wrapper
+   * is what shows the reader the source if the renderer's chunk cannot load.
+   */
+  const defaultFence = md.renderer.rules.fence;
+  md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+    const token = tokens[idx];
+    if (!token) return "";
+    const language = token.info.trim().split(/\s+/)[0];
+    const rendered = defaultFence
+      ? defaultFence(tokens, idx, options, env, self)
+      : self.renderToken(tokens, idx, options);
+    if (language !== "mermaid") return rendered;
+    return `<div class="mermaid-diagram" data-mermaid>${rendered}</div>\n`;
+  };
+
   // Callouts: > [!note] → styled callout blocks
   md.use(obsidianCallouts);
 
@@ -75,6 +93,14 @@ export function renderMarkdown(md: MarkdownIt, content: string): string {
     // `style` is allowed so the vault's generated HTML blocks (the roadmap's state bars
     // and the econ figure tables) render as they were generated — the content is
     // publisher-authored, never visitor input, and DOMPurify still sanitizes the CSS.
-    ADD_ATTR: ["class", "data-embed", "data-callout", "data-callout-fold", "style", "colspan"],
+    ADD_ATTR: [
+      "class",
+      "data-embed",
+      "data-callout",
+      "data-callout-fold",
+      "data-mermaid",
+      "style",
+      "colspan",
+    ],
   });
 }

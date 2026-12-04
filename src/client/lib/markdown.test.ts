@@ -42,6 +42,21 @@ describe("a wikilink's section becomes the heading's anchor", () => {
   });
 });
 
+describe("a Mermaid fence", () => {
+  it("keeps the source as the fallback inside the diagram wrapper", () => {
+    const html = render("```mermaid\nflowchart LR\n  A --> B\n```");
+    expect(html).toContain('<div class="mermaid-diagram" data-mermaid>');
+    expect(html).toContain('<code class="language-mermaid">');
+    expect(html).toContain("flowchart LR");
+  });
+
+  it("leaves every other fence an ordinary code block", () => {
+    const html = render("```ts\nconst answer = 42;\n```");
+    expect(html).not.toContain("mermaid-diagram");
+    expect(html).toContain('<code class="language-ts">');
+  });
+});
+
 describe("an image embed", () => {
   const resolveMap = {
     "00-09 metafiles/00 attachments/published/screenshot.png": [

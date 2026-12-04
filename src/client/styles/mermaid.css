@@ -1,0 +1,36 @@
+/*
+ * Mermaid diagrams, rendered by Pele in MarkdownRenderer.
+ *
+ * Pele reads its colors and fonts from CSS on the container, so mapping its variables to
+ * the site's Obsidian palette is what keeps a diagram in the page's own theme. The wrapper
+ * scrolls as a last resort for a diagram that cannot shrink to the column; Pele's own
+ * `autoDirection` handles the usual narrow-screen case before that.
+ */
+.mermaid-diagram {
+	--pele-bg: var(--background-primary);
+	--pele-fg: var(--text-normal);
+	--pele-muted: var(--text-muted);
+	--pele-line: var(--text-normal);
+	--pele-surface: var(--background-secondary);
+	--pele-surface-alt: var(--background-secondary-alt);
+	/* The page's hairline border is invisible against a dark diagram; the faint text
+	   color keeps a node's edge readable without making the diagram loud. */
+	--pele-border: var(--text-faint);
+	--pele-accent: var(--interactive-accent);
+	--pele-critical: #e45756;
+	--pele-font: var(--font-text);
+	--pele-font-mono: var(--font-monospace);
+
+	margin: 16px 0;
+	overflow-x: auto;
+}
+
+.markdown-rendered .mermaid-diagram > pre {
+	margin: 0;
+}
+
+.mermaid-diagram svg {
+	display: block;
+	max-width: 100%;
+	height: auto;
+}

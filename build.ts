@@ -4,6 +4,10 @@ const result = await Bun.build({
   outdir: "./build",
   publicPath: "/",
   minify: true,
+  // The Mermaid renderer is a page-weight only pages with a diagram should pay. Pele's
+  // lazy entry point imports each diagram type dynamically, and splitting turns those
+  // imports into chunks fetched on first use rather than into the entry bundle.
+  splitting: true,
 });
 
 if (!result.success) {

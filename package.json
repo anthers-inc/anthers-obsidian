@@ -25,6 +25,7 @@
     "markdown-it-mathjax3": "^5.2.0",
     "markdown-it-obsidian-callouts": "^0.3.3",
     "minisearch": "^7.0.0",
+    "pele": "^1.13.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.0.0",

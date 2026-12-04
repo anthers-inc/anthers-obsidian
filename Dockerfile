@@ -5,7 +5,11 @@
 # ⚠️ The base is pinned to a minor line rather than floated on `1`, following the same rule
 # the node bundle states: an unattended restart should pick up patches, never a major whose
 # behavior nobody has read. Bump the pin deliberately.
-FROM oven/bun:1.3-slim AS builder
+#
+# ⚠️ 1.4, not 1.3: the client build now splits (the Mermaid renderer is a lazy chunk),
+# and 1.3's HTML entry point wrote a lazy chunk's address into `index.html` instead of the
+# app's, leaving a blank page. 1.4 is the bundler the local build uses.
+FROM oven/bun:1.4-slim AS builder
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -14,7 +18,7 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM oven/bun:1.3-slim
+FROM oven/bun:1.4-slim
 WORKDIR /app
 
 # ⚠️ `bun` (the runtime) is the only thing that runs here — no package manager, so the

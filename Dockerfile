@@ -24,6 +24,9 @@ COPY --from=builder /app/build ./build
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./
+# The boundary suite reads the sync-side ignore list from the repository root, and the
+# image workflow runs that suite inside this stage. The server itself never reads the file.
+COPY --from=builder /app/vault-sync-ignore.example ./
 
 # ⭐ The vault stays read-only. The server's one writable directory is `/data`, where slug
 # history survives container replacement, so it runs as its own unprivileged user rather

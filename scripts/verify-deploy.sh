@@ -38,6 +38,11 @@ code=$(curl -s -o /dev/null -w "%{http_code}" "https://${hostname}/api/search?q=
 echo "  -> the sync engine is up and the vault copy is in place"
 sync_state=$(docker inspect --format '{{.State.Status}}' anthers-obsidian-sync)
 [[ "${sync_state}" == "running" ]] || die "the sync engine is '${sync_state}', not running"
+# The GUI's API refuses an unauthenticated request now that the credentials from
+# obsidian.env are applied on start. 403/401 are the answers; 200 would be an open panel.
+sync_code=$(curl -s -m 3 -o /dev/null -w "%{http_code}" http://127.0.0.1:8384/rest/system/ping || true)
+[[ "${sync_code}" == "401" || "${sync_code}" == "403" ]] \
+	|| die "the sync GUI answered ${sync_code} without credentials, not 401/403"
 # The folder marker only exists once the folder has actually been shared and set up on
 # this side — its presence is a hand that has touched the pairing, not a guess. It is a
 # directory Syncthing creates, so the test is -d, not -f.

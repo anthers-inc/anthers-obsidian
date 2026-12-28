@@ -66,11 +66,12 @@ Standing one up on a fresh machine:
 git clone https://github.com/anthers-inc/anthers-obsidian
 cd anthers-obsidian
 sudo ./scripts/setup.sh wiki.example.org   # lays out /srv/anthers-obsidian, fills obsidian.env
+make up                                    # starts the stack from the pinned images
 ```
 
 The script generates everything and installs the sync ignore list (`vault-sync-ignore.example`) as the vault copy's `.stignore` directly, so it wants two things by hand: DNS for the hostname, and then, after `make up`, the pairing — your authoring machine joins through `make tunnel` and shares the vault set **Send Only** on the authoring side. `scripts/verify-deploy.sh` afterward checks health, TLS, the page render, and — deliberately — that an excluded path answers the same 404 a missing file gets, through the public door, because a boundary that answers 403 is a boundary that leaks existence.
 
-The pinned image for a pull-based deploy is `ghcr.io/anthers-inc/anthers-obsidian` (published on tag); `make pull` updates the stack to the pinned versions without rebuilding.
+The deployed image is pinned by digest in `compose.yaml` (the workflow publishes `latest` and a per-commit tag); `make pull` pulls the digest pinned there without rebuilding.
 
 ## License
 

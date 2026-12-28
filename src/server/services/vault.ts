@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { readdir, stat } from "node:fs/promises";
-import { join, resolve, relative, extname } from "node:path";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
+import { extname, join, relative, resolve, sep } from "node:path";
 import matter from "gray-matter";
 import { isPublishedPath, canContainPublished } from "./boundary.js";
 
@@ -49,28 +49,57 @@ let cachedTree: TreeNode | null = null;
 
 /**
  * Resolve a vault-relative path and verify it doesn't escape the vault root.
+ *
+ * The separator in the prefix check is load-bearing: without it a sibling directory whose
+ * name begins with the vault root (`/srv/vault-evil` beside `/srv/vault`) passes.
  */
 export function resolveVaultPath(relativePath: string): string {
-  const resolved = resolve(VAULT_PATH, relativePath);
-  if (!resolved.startsWith(VAULT_PATH)) {
+  const root = resolve(VAULT_PATH);
+  const resolved = resolve(root, relativePath);
+  if (resolved !== root && !resolved.startsWith(root + sep)) {
     throw new Error("Path traversal detected");
   }
   return resolved;
 }
 
+function enoent(): NodeJS.ErrnoException {
+  const err = new Error("ENOENT") as NodeJS.ErrnoException;
+  err.code = "ENOENT";
+  return err;
+}
+
 /**
- * The publish-boundary read guard: resolve the traversal check first, then the boundary.
+ * Follow symlinks to the real path and require it to stay inside the vault's real root
+ * AND inside the publish boundary. Without the realpath check a symlink placed in the
+ * synced vault could read any file the `bun` user can see — the app's environment included.
+ * The boundary is re-checked on the real relative path so a symlink inside the vault cannot
+ * point a published name at an unpublished page.
+ */
+async function resolveRealPath(resolved: string): Promise<string> {
+  const root = await realpath(VAULT_PATH);
+  const real = await realpath(resolved);
+  if (!real.startsWith(root + sep)) {
+    throw new Error("Path traversal detected");
+  }
+  const realRelative = relative(root, real).split(sep).join("/");
+  if (!isPublishedPath(realRelative)) {
+    throw enoent();
+  }
+  return real;
+}
+
+/**
+ * The publish-boundary read guard: resolve the traversal check first, then the boundary,
+ * then the real path (following symlinks and refusing an escape).
  * Throws a synthetic ENOENT for an unpublished path — identical to the missing-file answer,
  * so the 404 never confirms an unpublished path exists.
  */
-export function resolvePublishedPath(relativePath: string): string {
+export async function resolvePublishedPath(relativePath: string): Promise<string> {
   const resolved = resolveVaultPath(relativePath);
   if (!isPublishedPath(relativePath)) {
-    const err = new Error("ENOENT") as NodeJS.ErrnoException;
-    err.code = "ENOENT";
-    throw err;
+    throw enoent();
   }
-  return resolved;
+  return resolveRealPath(resolved);
 }
 
 /**
@@ -86,8 +115,10 @@ async function buildTree(dirPath: string, relDir: string): Promise<TreeNode[]> {
 
     const fullPath = join(dirPath, entry.name);
     const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+    const entryStat = await lstat(fullPath).catch(() => null);
+    if (!entryStat || entryStat.isSymbolicLink()) continue;
 
-    if (entry.isDirectory()) {
+    if (entryStat.isDirectory()) {
       // Publish boundary: prune the subtree entirely when nothing under it can publish.
       if (!canContainPublished(relPath)) continue;
       const children = await buildTree(fullPath, relPath);
@@ -97,21 +128,16 @@ async function buildTree(dirPath: string, relDir: string): Promise<TreeNode[]> {
         path: relPath,
         children,
       });
-    } else {
+    } else if (entryStat.isFile()) {
       // Publish boundary at the file level: a file the boundary excludes is not in the tree.
       if (!isPublishedPath(relPath)) continue;
-      try {
-        const fileStat = await stat(fullPath);
-        nodes.push({
-          name: entry.name,
-          type: "file",
-          path: relPath,
-          modified: fileStat.mtime.toISOString(),
-          size: fileStat.size,
-        });
-      } catch {
-        // Skip broken symlinks or unreadable files
-      }
+      nodes.push({
+        name: entry.name,
+        type: "file",
+        path: relPath,
+        modified: entryStat.mtime.toISOString(),
+        size: entryStat.size,
+      });
     }
   }
 
@@ -151,7 +177,7 @@ export function invalidateTreeCache(): void {
  * Read a markdown file, parsing frontmatter and returning structured content.
  */
 export async function getMarkdownContent(relativePath: string): Promise<FileContent> {
-  const fullPath = resolvePublishedPath(relativePath);
+  const fullPath = await resolvePublishedPath(relativePath);
   const fileStat = await stat(fullPath);
   const raw = await Bun.file(fullPath).text();
   const { data, content } = matter(raw);
@@ -173,7 +199,7 @@ export async function getMarkdownContent(relativePath: string): Promise<FileCont
  * Read a binary file and return it with the appropriate MIME type.
  */
 export async function getBinaryFile(relativePath: string): Promise<{ data: ArrayBuffer; mimeType: string }> {
-  const fullPath = resolvePublishedPath(relativePath);
+  const fullPath = await resolvePublishedPath(relativePath);
   const ext = extname(fullPath).toLowerCase();
   const mimeType = MIME_TYPES[ext] ?? "application/octet-stream";
   const data = await Bun.file(fullPath).arrayBuffer();
@@ -192,12 +218,14 @@ export async function listAllMarkdownFiles(): Promise<string[]> {
       if (HIDE_FOLDERS.has(entry.name)) continue;
       const fullPath = join(dirPath, entry.name);
       const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+      const entryStat = await lstat(fullPath).catch(() => null);
+      if (!entryStat || entryStat.isSymbolicLink()) continue;
 
-      if (entry.isDirectory()) {
+      if (entryStat.isDirectory()) {
         // Publish boundary: excluded subtrees are not even walked.
         if (!canContainPublished(relPath)) continue;
         await walk(fullPath, relPath);
-      } else if (entry.name.endsWith(".md") && isPublishedPath(relPath)) {
+      } else if (entryStat.isFile() && entry.name.endsWith(".md") && isPublishedPath(relPath)) {
         files.push(relPath);
       }
     }
@@ -221,11 +249,14 @@ export async function listPublishedFiles(): Promise<string[]> {
       if (HIDE_FOLDERS.has(entry.name)) continue;
       const fullPath = join(dirPath, entry.name);
       const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+      const entryStat = await lstat(fullPath).catch(() => null);
+      if (!entryStat || entryStat.isSymbolicLink()) continue;
 
-      if (entry.isDirectory()) {
+      if (entryStat.isDirectory()) {
         if (!canContainPublished(relPath)) continue;
         await walk(fullPath, relPath);
       } else if (
+        entryStat.isFile() &&
         (isStructured(relPath) || entry.name.endsWith(".md")) &&
         isPublishedPath(relPath)
       ) {
@@ -279,7 +310,7 @@ export function isStructured(relativePath: string): boolean {
  * Read a structured file (.base or .canvas) and return its raw text content.
  */
 export async function getStructuredContent(relativePath: string): Promise<{ path: string; raw: string; modified: string }> {
-  const fullPath = resolvePublishedPath(relativePath);
+  const fullPath = await resolvePublishedPath(relativePath);
   const fileStat = await stat(fullPath);
   const raw = await Bun.file(fullPath).text();
   return {

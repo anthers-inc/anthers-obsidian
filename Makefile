@@ -39,8 +39,8 @@ test: ## Run the unit suites
 
 # ─── The droplet stack ───
 .PHONY: up
-up: ## Build and start the whole stack (needs scripts/setup.sh to have run on the host)
-	docker compose up -d --build
+up: ## Start the whole stack from the pinned images (needs scripts/setup.sh to have run on the host)
+	docker compose up -d --no-build
 
 .PHONY: down
 down: ## Stop the stack

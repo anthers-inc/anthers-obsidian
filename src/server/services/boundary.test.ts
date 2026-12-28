@@ -13,7 +13,7 @@
  * folder — because the boundary is only proven when it answers for the actual tree it will face.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPublishedPath, canContainPublished, normalizePath, DEFAULT_PUBLISH_INCLUDE } from "./boundary.js";
@@ -108,6 +108,7 @@ describe("boundary — through the actual routes", () => {
 	// The fixture lives in the OS temp dir, not the repository — the tests may run inside
 	// the shipped image as an unprivileged user, where the repo root is not writable.
 	const FIXTURE = join(tmpdir(), "anthers-obsidian-boundary-fixture");
+	const OUTSIDE = join(tmpdir(), "anthers-obsidian-boundary-outside");
 
 	beforeAll(async () => {
 		process.env.VAULT_PATH = FIXTURE;
@@ -115,12 +116,27 @@ describe("boundary — through the actual routes", () => {
 		await mkdir(join(FIXTURE, "00-09 Metafiles/01 Tasks/Active"), { recursive: true });
 		await mkdir(join(FIXTURE, "00-09 Metafiles/00 Attachments/Published"), { recursive: true });
 		await mkdir(join(FIXTURE, "Internal Wiki"), { recursive: true });
+		await mkdir(OUTSIDE, { recursive: true });
 		await writeFile(join(FIXTURE, "Anthers Overview.md"), "A public page");
 		await writeFile(join(FIXTURE, "00-09 Metafiles/01 Tasks/Active/Public Task.md"), "A public task");
 		await writeFile(join(FIXTURE, "00-09 Metafiles/notes-attachment.txt"), "machinery");
 		await writeFile(join(FIXTURE, "00-09 Metafiles/00 Attachments/Published/screenshot.png"), "not a real png");
 		await writeFile(join(FIXTURE, "Internal Wiki/Internal Doc.md"), "internal");
 		await writeFile(join(FIXTURE, "Anthers Tasks.base"), "{}");
+		// Symlinks a synced vault could carry: one escaping the vault (file and directory),
+		// and one pointing a published name at an unpublished page inside the vault.
+		await writeFile(join(OUTSIDE, "secret.md"), "outside secret");
+		await writeFile(join(OUTSIDE, "secret.txt"), "outside secret");
+		await symlink(join(OUTSIDE, "secret.md"), join(FIXTURE, "Escaped.md"));
+		await symlink(
+			join(OUTSIDE, "secret.txt"),
+			join(FIXTURE, "00-09 Metafiles/01 Tasks/Active/Escaped Task.txt"),
+		);
+		await symlink(OUTSIDE, join(FIXTURE, "Escaped Dir"));
+		await symlink(
+			join(FIXTURE, "Internal Wiki/Internal Doc.md"),
+			join(FIXTURE, "Published Internal.md"),
+		);
 		// Dynamic import after the env is set — vault.ts reads VAULT_PATH at module scope.
 		// The default export carries { port, fetch }; fetch is what the tests drive.
 		app = ((await import("../index.js")).default ?? (await import("../index.js"))) as {
@@ -130,6 +146,7 @@ describe("boundary — through the actual routes", () => {
 
 	afterAll(async () => {
 		await rm(FIXTURE, { recursive: true, force: true });
+		await rm(OUTSIDE, { recursive: true, force: true });
 	});
 
 	test("a public page answers 200", async () => {
@@ -197,6 +214,56 @@ describe("boundary — through the actual routes", () => {
 	test("path traversal is refused with the same 404 discipline", async () => {
 		const res = await app.fetch(new Request("http://localhost/api/files/..%2F..%2Fetc%2Fpasswd"));
 		expect([403, 404]).toContain(res.status);
+	});
+
+	test("a symlink inside the vault cannot serve a file outside it", async () => {
+		for (const path of [
+			"Escaped.md",
+			"Escaped%20Dir/secret.md",
+			"00-09%20Metafiles/01%20Tasks/Active/Escaped%20Task.txt",
+		]) {
+			const res = await app.fetch(new Request(`http://localhost/api/files/${path}`));
+			expect(res.status, path).toBe(403);
+			expect(await res.text(), path).not.toContain("outside secret");
+		}
+	});
+
+	test("a symlink named published cannot point at an unpublished page inside the vault", async () => {
+		const res = await app.fetch(new Request("http://localhost/api/files/Published%20Internal.md"));
+		expect(res.status).toBe(404);
+		expect(await res.text()).not.toContain("internal");
+	});
+
+	test("every vault walk skips symlinks", async () => {
+		const { listAllMarkdownFiles, listPublishedFiles } = await import("./vault.js");
+		for (const files of [await listAllMarkdownFiles(), await listPublishedFiles()]) {
+			expect(files.some((f) => f.includes("Escaped"))).toBe(false);
+		}
+		const { rebuildAll } = await import("../rebuild.js");
+		await rebuildAll();
+		const tree = await (await app.fetch(new Request("http://localhost/api/files/tree"))).json();
+		expect(JSON.stringify(tree)).not.toContain("Escaped");
+		expect(JSON.stringify(tree)).not.toContain("Published Internal");
+	});
+
+	test("a sibling path sharing the vault root's prefix is not inside the vault", async () => {
+		const { resolveVaultPath } = await import("./vault.js");
+		const sibling = `${FIXTURE}-evil`;
+		await mkdir(sibling, { recursive: true });
+		await writeFile(join(sibling, "Evil.md"), "evil");
+		try {
+			expect(() => resolveVaultPath(`../${sibling.split("/").pop()}/Evil.md`)).toThrow(
+				"Path traversal detected",
+			);
+			const res = await app.fetch(
+				new Request(
+					`http://localhost/api/files/..%2F${sibling.split("/").pop()}%2FEvil.md`,
+				),
+			);
+			expect([403, 404]).toContain(res.status);
+		} finally {
+			await rm(sibling, { recursive: true, force: true });
+		}
 	});
 
 	test("an old slug answers a real permanent redirect through the app", async () => {

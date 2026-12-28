@@ -12,16 +12,19 @@
 # service with an inbound data path (22000, 21027), because syncing is its whole job; and
 # the sync engine's GUI is reachable only through the host's loopback — pair devices over
 # an SSH tunnel, never over a public port. Caddy answers 80/443 and terminates TLS for the
-# one hostname the env file names.
+# one hostname the env file names. The sync engine runs in the host's network namespace so
+# its loopback-bound GUI is the host's loopback the tunnel reaches and the app and caddy
+# containers on the compose network cannot.
 #
 #   sudo ./scripts/setup.sh wiki.example.org   # once, before the first `make up`
-#   make up                                    # build + start everything
+#   make up                                    # pull if needed + start everything
 #   make tunnel                                # the SSH command that reaches the sync GUI
 services:
   # ─── The publishing server ───
   app:
-    build: .
-    image: ghcr.io/anthers-inc/anthers-obsidian:latest
+    # Pinned by digest: the image is built and published by CI, and a deploy moves to a new
+    # digest deliberately rather than following the floating `latest` tag.
+    image: ghcr.io/anthers-inc/anthers-obsidian@sha256:cd59e62cf191cfbee72aa07ebbe8798256d78a8bf09e7981bb9852ef7376c3d9
     container_name: anthers-obsidian
     restart: unless-stopped
     depends_on:
@@ -47,19 +50,34 @@ services:
       - "127.0.0.1:3000:3000"
 
   # ─── The sync engine, pulling from the authoring machines ───
-  # Syncthing, pinned. It is the folder's only writer and the app reads its output; the
-  # GUI answers on the loopback port map only, so pairing happens over an SSH tunnel.
+  # Syncthing, pinned to a version tag. It is the folder's only writer and the app reads its
+  # output. The service runs in the host's network namespace: the GUI binds the host's
+  # loopback only, so pairing happens over an SSH tunnel (`make tunnel`), never from the
+  # internet-facing app and caddy containers or a public interface. The GUI credentials from
+  # obsidian.env are written into Syncthing's config before it serves (Syncthing has no env
+  # vars for the GUI user and password — only the CLI `generate` flags).
   sync:
     image: syncthing/syncthing:2.1.6
     container_name: anthers-obsidian-sync
     restart: unless-stopped
+    network_mode: host
     # Same uid the app runs as (the Dockerfile's `bun` user), so what the sync writes,
     # the app reads without permission gymnastics. setup.sh chowns the directories to it.
     user: "1000:1000"
+    env_file:
+      - ${OBSIDIAN_DIR:-/srv/anthers-obsidian}/obsidian.env
     environment:
-      # Bind inside the container so the loopback-only port map below can reach the GUI;
-      # the map is what keeps the public internet away from it.
-      STGUIADDRESS: 0.0.0.0:8384
+      # Loopback only — the host's loopback under host networking. The SSH tunnel is the
+      # only way in; compose-network services have no route to it.
+      STGUIADDRESS: 127.0.0.1:8384
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        : "$${SYNCTHING_GUI_USER:?SYNCTHING_GUI_USER is required in obsidian.env}"
+        : "$${SYNCTHING_GUI_PASSWORD:?SYNCTHING_GUI_PASSWORD is required in obsidian.env}"
+        printf '%s' "$$SYNCTHING_GUI_PASSWORD" | syncthing generate --no-port-probing --gui-user="$$SYNCTHING_GUI_USER" --gui-password=-
+        exec syncthing serve --no-browser
     volumes:
       - type: bind
         source: ${OBSIDIAN_DIR:-/srv/anthers-obsidian}/syncthing/config
@@ -67,13 +85,6 @@ services:
       - type: bind
         source: ${OBSIDIAN_DIR:-/srv/anthers-obsidian}/vault
         target: /vault
-    ports:
-      - "127.0.0.1:8384:8384"
-      # The data and discovery paths. A droplet has no NAT problem; without these Syncthing
-      # still works through relays, just slower and through somebody else's server.
-      - "22000:22000/tcp"
-      - "22000:22000/udp"
-      - "21027:21027/udp"
 
   # ─── TLS, and the only public door ───
   caddy:

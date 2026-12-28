@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { extname, basename } from "node:path";
 import matter from "gray-matter";
-import { listAllMarkdownFiles, resolveVaultPath } from "./vault.js";
+import { listAllMarkdownFiles, resolvePublishedPath } from "./vault.js";
 import { isPublishedPath, canContainPublished } from "./boundary.js";
 
 export interface ParsedNote {
@@ -67,7 +67,7 @@ export async function parseAllNotes(): Promise<ParsedNote[]> {
     const parsed = await Promise.all(
       batch.map(async (filePath) => {
         try {
-          const fullPath = resolveVaultPath(filePath);
+          const fullPath = await resolvePublishedPath(filePath);
           const raw = await Bun.file(fullPath).text();
           const { data, content } = matter(raw);
           const name = basename(filePath, ".md");

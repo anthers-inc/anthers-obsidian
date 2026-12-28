@@ -1,10 +1,9 @@
 name: image
 
-# Build and publish the server image to GHCR. The `latest` tag is what the compose file
-# names, so `make pull` on the droplet picks up every pushed `main`; the SHA tag exists so
-# a bad image can be pinned back by editing one line rather than by reverting and waiting.
-# Monthly rebuild for the base image's security updates, the same reasoning the main
-# repository's ci-image carries.
+# Build and publish the server image to GHCR. The compose file pins the image by digest, so
+# a deploy moves to a new build deliberately; the `latest` and SHA tags name the build and
+# the commit it came from. Monthly rebuild for the base image's security updates, the same
+# reasoning the main repository's ci-image carries.
 
 on:
   push:

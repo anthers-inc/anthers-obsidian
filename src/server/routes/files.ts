@@ -53,7 +53,7 @@ export async function setSlugMapFromVault() {
 			if (body !== undefined) fingerprints[path] = fingerprintText(body);
 			continue;
 		}
-		const raw = await readFile(resolvePublishedPath(path), "utf8");
+		const raw = await readFile(await resolvePublishedPath(path), "utf8");
 		fingerprints[path] = fingerprintText(raw);
 	}
 
